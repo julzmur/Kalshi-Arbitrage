@@ -25,3 +25,9 @@ __pycache__/
 
 # Verification artifacts
 verification/*.png
+
+# Fund research generated output (keep .gitkeep stubs)
+data/funds.json
+data/portfolios/*.json
+data/dossiers/*.json
+data/dossiers/*.md

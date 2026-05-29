@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fund Research Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .hhi-bar { transition: width 0.4s ease; }
+    .fade-in { animation: fadeIn 0.25s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .tab-btn.active { border-bottom: 2px solid #2563eb; color: #2563eb; }
+    .pill-high { background:#fee2e2; color:#991b1b; }
+    .pill-moderate { background:#fef3c7; color:#92400e; }
+    .pill-low { background:#d1fae5; color:#065f46; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen">
+
+<!-- ====================================================================== -->
+<!-- HEADER                                                                   -->
+<!-- ====================================================================== -->
+<header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-20 shadow-sm">
+  <div class="flex items-center gap-3">
+    <div class="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">FR</div>
+    <div>
+      <h1 class="font-bold text-slate-900 text-lg leading-none">Fund Research</h1>
+      <p class="text-xs text-slate-400 mt-0.5">SEC 13F · News · Reddit · Substack</p>
+    </div>
+  </div>
+  <div class="flex items-center gap-3">
+    <span id="last-updated" class="text-xs text-slate-400"></span>
+    <button onclick="refreshData()" class="text-xs px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-medium hover:bg-blue-100 transition-colors">Refresh</button>
+  </div>
+</header>
+
+<!-- ====================================================================== -->
+<!-- LAYOUT: sidebar + main                                                   -->
+<!-- ====================================================================== -->
+<div class="flex h-[calc(100vh-57px)]">
+
+  <!-- Sidebar ---------------------------------------------------------------->
+  <aside class="w-72 bg-white border-r border-slate-200 flex flex-col flex-shrink-0 overflow-hidden">
+    <div class="p-4 border-b border-slate-100">
+      <input id="fund-search" type="text" placeholder="Search funds…"
+             oninput="filterFunds(this.value)"
+             class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+    </div>
+    <div id="fund-list" class="overflow-y-auto flex-1 p-2 space-y-1">
+      <!-- populated by JS -->
+    </div>
+    <div class="p-4 border-t border-slate-100 bg-slate-50">
+      <p class="text-xs text-slate-500 leading-relaxed">
+        To add funds:<br/>
+        <code class="text-slate-700 font-mono">python tracker.py --add CIK</code><br/>
+        <code class="text-slate-700 font-mono">python tracker.py --run</code><br/>
+        <code class="text-slate-700 font-mono">python research.py</code>
+      </p>
+    </div>
+  </aside>
+
+  <!-- Main ------------------------------------------------------------------>
+  <main class="flex-1 overflow-y-auto">
+    <div id="empty-state" class="flex flex-col items-center justify-center h-full text-center p-12">
+      <div class="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-4">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      </div>
+      <h2 class="font-bold text-slate-700 text-lg mb-2">No Dossiers Found</h2>
+      <p class="text-slate-500 text-sm mb-6 max-w-sm">
+        Add and run research to generate dossiers:
+      </p>
+      <div class="bg-slate-900 text-green-400 font-mono text-sm p-4 rounded-xl text-left w-full max-w-md">
+        <div>python tracker.py --add 0001067983</div>
+        <div>python tracker.py --run</div>
+        <div>python research.py</div>
+      </div>
+    </div>
+
+    <div id="select-prompt" class="hidden flex-col items-center justify-center h-full text-center p-12">
+      <p class="text-slate-400 text-sm">← Select a fund to view its dossier</p>
+    </div>
+
+    <div id="dossier-view" class="hidden p-6 fade-in">
+      <!-- Header strip -->
+      <div id="d-header" class="bg-white rounded-xl border border-slate-200 p-5 mb-5 shadow-sm"></div>
+
+      <!-- Tab bar -->
+      <div class="flex gap-0 border-b border-slate-200 mb-5 bg-white rounded-t-xl px-4">
+        <button class="tab-btn active px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors" data-tab="portfolio" onclick="switchTab(this)">Portfolio</button>
+        <button class="tab-btn px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors" data-tab="news" onclick="switchTab(this)">News</button>
+        <button class="tab-btn px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors" data-tab="reddit" onclick="switchTab(this)">Reddit</button>
+        <button class="tab-btn px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors" data-tab="substack" onclick="switchTab(this)">Substack</button>
+        <button class="tab-btn px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors" data-tab="overlap" onclick="switchTab(this)">Overlap</button>
+        <button class="tab-btn px-4 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors" data-tab="edgar" onclick="switchTab(this)">EDGAR</button>
+      </div>
+
+      <div id="tab-portfolio" class="tab-content space-y-5"></div>
+      <div id="tab-news" class="tab-content hidden space-y-3"></div>
+      <div id="tab-reddit" class="tab-content hidden space-y-3"></div>
+      <div id="tab-substack" class="tab-content hidden space-y-3"></div>
+      <div id="tab-overlap" class="tab-content hidden space-y-3"></div>
+      <div id="tab-edgar" class="tab-content hidden space-y-5"></div>
+    </div>
+  </main>
+</div>
+
+<!-- ====================================================================== -->
+<!-- JAVASCRIPT                                                               -->
+<!-- ====================================================================== -->
+<script>
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let allFunds = [];
+let currentCIK = null;
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+async function init() {
+  await loadIndex();
+}
+
+async function refreshData() {
+  await loadIndex();
+  if (currentCIK) await loadDossier(currentCIK);
+}
+
+// ---------------------------------------------------------------------------
+// Index
+// ---------------------------------------------------------------------------
+async function loadIndex() {
+  try {
+    const res = await fetch('data/dossiers/index.json?' + Date.now());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    allFunds = await res.json();
+    renderFundList(allFunds);
+    if (allFunds.length > 0) {
+      document.getElementById('empty-state').classList.add('hidden');
+      document.getElementById('select-prompt').classList.remove('hidden');
+      document.getElementById('select-prompt').classList.add('flex');
+    }
+    document.getElementById('last-updated').textContent =
+      'Loaded ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    console.warn('Could not load dossier index:', e.message);
+    document.getElementById('empty-state').classList.remove('hidden');
+    document.getElementById('select-prompt').classList.add('hidden');
+  }
+}
+
+function renderFundList(funds) {
+  const el = document.getElementById('fund-list');
+  if (!funds.length) {
+    el.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">No dossiers yet.</p>';
+    return;
+  }
+  el.innerHTML = funds.map(f => {
+    const pill = concentrationPill(f.concentration);
+    const val = f.total_value_thousands
+      ? '$' + formatLargeNum(f.total_value_thousands) + 'K'
+      : '—';
+    return `
+      <button onclick="loadDossier('${f.cik}')"
+              id="fund-btn-${f.cik}"
+              class="w-full text-left px-3 py-3 rounded-lg hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 group">
+        <div class="font-medium text-sm text-slate-800 truncate">${esc(f.fund_name)}</div>
+        <div class="flex items-center gap-2 mt-1">
+          <span class="text-xs text-slate-400 font-mono">${f.cik}</span>
+          ${pill ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${pill.cls}">${pill.label}</span>` : ''}
+          <span class="text-xs text-slate-400 ml-auto">${val}</span>
+        </div>
+      </button>`;
+  }).join('');
+}
+
+function filterFunds(query) {
+  const q = query.toLowerCase();
+  const filtered = q ? allFunds.filter(f =>
+    f.fund_name.toLowerCase().includes(q) || f.cik.includes(q)
+  ) : allFunds;
+  renderFundList(filtered);
+}
+
+// ---------------------------------------------------------------------------
+// Dossier loader
+// ---------------------------------------------------------------------------
+async function loadDossier(cik) {
+  currentCIK = cik;
+
+  // Highlight selected fund
+  document.querySelectorAll('[id^="fund-btn-"]').forEach(b => {
+    b.classList.toggle('bg-blue-50', b.id === `fund-btn-${cik}`);
+    b.classList.toggle('border-blue-200', b.id === `fund-btn-${cik}`);
+  });
+
+  document.getElementById('select-prompt').classList.add('hidden');
+  document.getElementById('dossier-view').classList.remove('hidden');
+  document.getElementById('dossier-view').classList.add('fade-in');
+
+  try {
+    const res = await fetch(`data/dossiers/${cik}.json?` + Date.now());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    renderDossier(d);
+  } catch (e) {
+    document.getElementById('d-header').innerHTML =
+      `<p class="text-red-600 text-sm">Failed to load dossier: ${e.message}</p>`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Render dossier
+// ---------------------------------------------------------------------------
+function renderDossier(d) {
+  const p = d.portfolio || {};
+  const profile = (d.edgar || {}).profile || {};
+
+  // --- Header -------------------------------------------------------------
+  const hhi = p.hhi;
+  const hhiPct = hhi ? Math.min(hhi / 100, 100) : 0;
+  const pill = concentrationPill(p.concentration);
+  const pillHtml = pill
+    ? `<span class="text-xs font-bold px-2 py-1 rounded ${pill.cls}">${pill.label} Concentration</span>`
+    : '';
+
+  document.getElementById('d-header').innerHTML = `
+    <div class="flex flex-col md:flex-row md:items-start gap-4">
+      <div class="flex-1">
+        <h2 class="text-xl font-bold text-slate-900">${esc(d.fund_name)}</h2>
+        <div class="flex flex-wrap items-center gap-2 mt-1">
+          <span class="text-xs font-mono text-slate-500">CIK ${d.cik}</span>
+          ${profile.sic ? `<span class="text-xs text-slate-400">SIC ${esc(profile.sic)} — ${esc(profile.sic_description || '')}</span>` : ''}
+          <span class="text-xs text-slate-400">Updated ${(d.generated_at || '').slice(0, 10)}</span>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-3 mt-2 md:mt-0">
+        ${p.period ? `<div class="text-center"><div class="text-xs text-slate-500">Period</div><div class="font-bold text-slate-800">${p.period}</div></div>` : ''}
+        ${p.position_count ? `<div class="text-center"><div class="text-xs text-slate-500">Positions</div><div class="font-bold text-slate-800">${p.position_count}</div></div>` : ''}
+        ${p.total_value_thousands ? `<div class="text-center"><div class="text-xs text-slate-500">AUM</div><div class="font-bold text-slate-800">$${formatLargeNum(p.total_value_thousands)}K</div></div>` : ''}
+        ${hhi ? `<div class="text-center"><div class="text-xs text-slate-500">HHI</div><div class="font-bold text-slate-800">${hhi.toFixed(0)}</div></div>` : ''}
+      </div>
+    </div>
+    ${hhi ? `
+    <div class="mt-4">
+      <div class="flex justify-between text-xs text-slate-500 mb-1">
+        <span>Concentration (HHI)</span>
+        <div class="flex items-center gap-2">${pillHtml}<span class="font-mono">${hhi.toFixed(1)}</span></div>
+      </div>
+      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+        <div class="hhi-bar h-full rounded-full ${hhiPct > 25 ? (hhiPct > 50 ? 'bg-red-500' : 'bg-amber-500') : 'bg-emerald-500'}"
+             style="width: ${hhiPct}%"></div>
+      </div>
+      <div class="flex justify-between text-[10px] text-slate-400 mt-0.5"><span>Low</span><span>1000</span><span>2500</span><span>High (10000)</span></div>
+    </div>` : ''}
+    ${d.collector_notes && d.collector_notes.length ? `
+    <div class="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+      <div class="text-xs font-bold text-amber-800 mb-1">Collector Notes (${d.collector_notes.length})</div>
+      ${d.collector_notes.map(n => `<div class="text-xs text-amber-700">⚠ ${esc(n)}</div>`).join('')}
+    </div>` : ''}
+  `;
+
+  // --- Portfolio tab -------------------------------------------------------
+  const portfolioEl = document.getElementById('tab-portfolio');
+  if (p.top_10 && p.top_10.length) {
+    const activity = p.activity || {};
+    portfolioEl.innerHTML = `
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        ${statCard('Period', p.period || '—')}
+        ${statCard('Top-10 Weight', (p.top_10_weight_pct || 0).toFixed(1) + '%')}
+        ${statCard('Total Positions', p.position_count || '—')}
+        ${statCard('HHI Score', hhi ? hhi.toFixed(0) : '—')}
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50">
+          <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">Top 10 Holdings</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-500 bg-slate-50 border-b border-slate-100">
+              <tr>
+                <th class="px-4 py-2 font-medium">#</th>
+                <th class="px-4 py-2 font-medium">Name</th>
+                <th class="px-4 py-2 font-medium text-right">Value ($K)</th>
+                <th class="px-4 py-2 font-medium text-right">Weight</th>
+                <th class="px-4 py-2 font-medium text-right">Q-o-Q</th>
+                <th class="px-4 py-2 font-medium text-center">Flag</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-50">
+              ${p.top_10.map((h, i) => {
+                const qoq = h.qoq_change_pct !== null && h.qoq_change_pct !== undefined
+                  ? `<span class="${h.qoq_change_pct >= 0 ? 'text-emerald-600' : 'text-red-600'} font-mono font-bold">${h.qoq_change_pct > 0 ? '+' : ''}${h.qoq_change_pct.toFixed(1)}%</span>`
+                  : '<span class="text-slate-300">—</span>';
+                const flag = h.is_new ? '<span class="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">NEW</span>' : '';
+                const barW = Math.round(h.weight_pct);
+                return `
+                  <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-4 py-2.5 text-slate-400 font-mono text-xs">${i+1}</td>
+                    <td class="px-4 py-2.5">
+                      <div class="font-medium text-slate-800">${esc(h.name)}</div>
+                      <div class="w-full h-1 bg-slate-100 rounded-full mt-1 overflow-hidden">
+                        <div class="h-full bg-blue-400 rounded-full" style="width:${barW}%"></div>
+                      </div>
+                    </td>
+                    <td class="px-4 py-2.5 text-right font-mono text-slate-600">${h.value_thousands.toLocaleString()}</td>
+                    <td class="px-4 py-2.5 text-right font-mono font-bold text-slate-700">${h.weight_pct.toFixed(2)}%</td>
+                    <td class="px-4 py-2.5 text-right">${qoq}</td>
+                    <td class="px-4 py-2.5 text-center">${flag}</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${activity.new_buys && activity.new_buys.length ? `
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3">New Buys This Quarter</div>
+        <div class="flex flex-wrap gap-2">
+          ${activity.new_buys.map(n => `<span class="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-1 rounded-lg font-medium">${esc(n)}</span>`).join('')}
+        </div>
+      </div>` : ''}
+
+      ${(activity.biggest_increases && activity.biggest_increases.length) || (activity.biggest_reductions && activity.biggest_reductions.length) ? `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        ${activity.biggest_increases && activity.biggest_increases.length ? `
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3">Biggest Increases</div>
+          ${activity.biggest_increases.map(x => `
+            <div class="flex justify-between items-center py-1.5 border-b border-slate-50 last:border-0">
+              <span class="text-sm text-slate-700">${esc(x.name)}</span>
+              <span class="text-sm font-bold text-emerald-600 font-mono">+${x.pct.toFixed(1)}%</span>
+            </div>`).join('')}
+        </div>` : ''}
+        ${activity.biggest_reductions && activity.biggest_reductions.length ? `
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3">Biggest Reductions</div>
+          ${activity.biggest_reductions.map(x => `
+            <div class="flex justify-between items-center py-1.5 border-b border-slate-50 last:border-0">
+              <span class="text-sm text-slate-700">${esc(x.name)}</span>
+              <span class="text-sm font-bold text-red-600 font-mono">${x.pct.toFixed(1)}%</span>
+            </div>`).join('')}
+        </div>` : ''}
+      </div>` : ''}
+    `;
+  } else {
+    portfolioEl.innerHTML = emptySection('No portfolio data', 'This fund may not file 13F reports, or run tracker.py --run first.');
+  }
+
+  // --- News tab ------------------------------------------------------------
+  const newsEl = document.getElementById('tab-news');
+  if (d.news && d.news.length) {
+    newsEl.innerHTML = d.news.map(a => `
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:border-blue-300 transition-colors">
+        <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"
+           class="font-medium text-slate-800 hover:text-blue-600 transition-colors leading-snug">
+          ${esc(a.title)}
+        </a>
+        <div class="flex items-center gap-3 mt-2">
+          <span class="text-xs text-slate-500">${esc(a.source)}</span>
+          <span class="text-xs text-slate-400">${(a.published_at || '').slice(0, 10)}</span>
+        </div>
+      </div>`).join('');
+  } else {
+    newsEl.innerHTML = emptySection('No news', 'Set NEWS_API_KEY in your environment and re-run research.py.');
+  }
+
+  // --- Reddit tab ----------------------------------------------------------
+  const redditEl = document.getElementById('tab-reddit');
+  if (d.reddit && d.reddit.length) {
+    redditEl.innerHTML = d.reddit.map(r => `
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer"
+           class="font-medium text-slate-800 hover:text-blue-600 transition-colors">
+          ${esc(r.title)}
+        </a>
+        <div class="flex items-center gap-3 mt-2">
+          <span class="text-xs bg-orange-50 text-orange-700 px-2 py-0.5 rounded font-medium">r/${esc(r.subreddit)}</span>
+          <span class="text-xs text-slate-500">↑ ${r.score.toLocaleString()}</span>
+          <span class="text-xs text-slate-400">${r.num_comments} comments</span>
+        </div>
+      </div>`).join('');
+  } else {
+    redditEl.innerHTML = emptySection('No Reddit mentions', 'Reddit search is keyless — check connectivity or try again later.');
+  }
+
+  // --- Substack tab --------------------------------------------------------
+  const substackEl = document.getElementById('tab-substack');
+  if (d.substack && d.substack.length) {
+    substackEl.innerHTML = d.substack.map(s => `
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"
+           class="font-medium text-slate-800 hover:text-blue-600 transition-colors">
+          ${esc(s.title)}
+        </a>
+        <div class="flex items-center gap-3 mt-2">
+          <span class="text-xs text-slate-500 font-medium">${esc(s.publication)}</span>
+          <span class="text-xs text-slate-400">${(s.published_at || '').slice(0, 10)}</span>
+        </div>
+      </div>`).join('');
+  } else {
+    substackEl.innerHTML = emptySection('No Substack coverage', 'Substack search is keyless — check connectivity or try again later.');
+  }
+
+  // --- Overlap tab ---------------------------------------------------------
+  const overlapEl = document.getElementById('tab-overlap');
+  if (d.cross_fund_overlap && d.cross_fund_overlap.length) {
+    overlapEl.innerHTML = `
+      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50">
+          <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">Positions in Multiple Tracked Funds</span>
+        </div>
+        <table class="w-full text-sm">
+          <thead class="text-xs text-slate-500 bg-slate-50 border-b border-slate-100">
+            <tr>
+              <th class="px-4 py-2 font-medium text-left">Position</th>
+              <th class="px-4 py-2 font-medium text-right">Funds</th>
+              <th class="px-4 py-2 font-medium text-left">Held By</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-50">
+            ${d.cross_fund_overlap.map(o => `
+              <tr class="hover:bg-slate-50">
+                <td class="px-4 py-2.5 font-medium text-slate-800">${esc(o.name)}</td>
+                <td class="px-4 py-2.5 text-right">
+                  <span class="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">${o.count}</span>
+                </td>
+                <td class="px-4 py-2.5 text-xs text-slate-500">${o.funds.map(esc).join(', ')}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  } else {
+    overlapEl.innerHTML = emptySection('No cross-fund overlap', 'Add more funds and run research.py to detect shared positions.');
+  }
+
+  // --- EDGAR tab -----------------------------------------------------------
+  const edgarEl = document.getElementById('tab-edgar');
+  const edgar = d.edgar || {};
+  const edgarProfile = edgar.profile || {};
+  const filings = edgar.recent_filings || [];
+  edgarEl.innerHTML = `
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3">Fund Profile</div>
+        ${edgarProfile.name ? `<div class="space-y-2 text-sm">
+          <div class="flex justify-between"><span class="text-slate-500">Name</span><span class="font-medium text-slate-800">${esc(edgarProfile.name)}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">SIC</span><span class="font-mono text-slate-700">${esc(edgarProfile.sic || '—')}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">Industry</span><span class="text-slate-700 text-right max-w-[200px]">${esc(edgarProfile.sic_description || '—')}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">State</span><span class="text-slate-700">${esc(edgarProfile.state || '—')}</span></div>
+        </div>` : '<p class="text-sm text-slate-400">No profile data</p>'}
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-bold text-slate-600 uppercase tracking-wider mb-3">Filing Activity</div>
+        <div class="space-y-2 text-sm">
+          <div class="flex justify-between"><span class="text-slate-500">Activist (13D) filings</span><span class="font-bold ${edgar.activist_stakes > 0 ? 'text-amber-600' : 'text-slate-700'}">${edgar.activist_stakes || 0}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">Recent 13F filings</span><span class="font-bold text-slate-700">${filings.length}</span></div>
+        </div>
+      </div>
+    </div>
+    ${filings.length ? `
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+      <div class="px-4 py-3 border-b border-slate-100 bg-slate-50">
+        <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">Recent 13F-HR Filings</span>
+      </div>
+      <table class="w-full text-sm">
+        <thead class="text-xs text-slate-500 bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="px-4 py-2 font-medium text-left">Filed</th>
+            <th class="px-4 py-2 font-medium text-left">Form</th>
+            <th class="px-4 py-2 font-medium text-left">Accession</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-50">
+          ${filings.map(f => `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-2.5 font-mono text-slate-700">${esc(f.filed)}</td>
+              <td class="px-4 py-2.5"><span class="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-bold">${esc(f.form)}</span></td>
+              <td class="px-4 py-2.5 font-mono text-xs text-slate-500">${esc(f.accession)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>` : ''}
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// Tab switching
+// ---------------------------------------------------------------------------
+function switchTab(btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+function esc(s) {
+  if (!s) return '';
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+}
+
+function concentrationPill(label) {
+  if (!label) return null;
+  const map = { High: { cls:'pill-high', label:'High' }, Moderate: { cls:'pill-moderate', label:'Moderate' }, Low: { cls:'pill-low', label:'Low' } };
+  return map[label] || null;
+}
+
+function formatLargeNum(n) {
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'B';
+  return n.toLocaleString();
+}
+
+function statCard(label, value) {
+  return `<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs text-slate-500 font-bold uppercase tracking-wider">${esc(label)}</div>
+    <div class="text-2xl font-bold text-slate-800 mt-1">${esc(String(value))}</div>
+  </div>`;
+}
+
+function emptySection(title, detail) {
+  return `<div class="text-center py-12 text-slate-400">
+    <p class="font-medium text-slate-600">${esc(title)}</p>
+    <p class="text-sm mt-1">${esc(detail)}</p>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+init();
+</script>
+</body>
+</html>
