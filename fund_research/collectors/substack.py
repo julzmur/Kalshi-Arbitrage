@@ -1,6 +1,6 @@
 """
-Substack collector — searches Substack's unofficial search endpoint.
-Returns post titles, publication names, and URLs. No auth required.
+Substack collector — searches Substack's internal search API.
+No auth required. Uses the same endpoint the Substack web app calls.
 """
 
 from __future__ import annotations
@@ -12,38 +12,58 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-_SEARCH_URL = "https://substack.com/api/v1/post/search"
+# Substack's actual search endpoint used by their web frontend
+_SEARCH_URL = "https://substack.com/api/v1/search/posts"
 _HEADERS = {
-    "User-Agent": "fund-research-bot/1.0",
+    "User-Agent": "python:fund-research:v1.0 (educational tool)",
     "Accept": "application/json",
+    "Referer": "https://substack.com/",
 }
 
 
 def fetch_substack(query: str, max_results: int = 10) -> tuple[list[dict], Optional[str]]:
     """
     Search Substack for posts mentioning `query`.
-    Returns (posts, note). note is None on success or an error string.
+    Returns (posts, note). note is None on success or an info string on failure.
     Posts: [{"title", "url", "publication", "published_at"}]
     """
-    params = urllib.parse.urlencode({"query": query, "more_results": max_results})
+    params = urllib.parse.urlencode({"query": query, "offset": 0, "limit": max_results})
     url = f"{_SEARCH_URL}?{params}"
 
     try:
         req = urllib.request.Request(url, headers=_HEADERS)
         with urllib.request.urlopen(req, timeout=10) as r:
-            data = json.loads(r.read())
+            raw = r.read()
+            data = json.loads(raw)
     except Exception as exc:
         return [], f"Substack search failed: {exc}"
 
-    results = data if isinstance(data, list) else data.get("posts", [])
+    # Response may be a list of posts or {"posts": [...]}
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        items = data.get("posts", data.get("results", []))
+    else:
+        return [], "Substack returned unexpected response format"
+
     posts = []
-    for item in results[:max_results]:
+    for item in items[:max_results]:
         canonical = item.get("canonical_url") or item.get("url", "")
-        pub = item.get("publication", {}) or {}
+        pub = item.get("publication") or {}
+        if isinstance(pub, str):
+            pub_name = pub
+        else:
+            pub_name = pub.get("name", "") or item.get("subdomain", "")
+        title = item.get("title", "")
+        if not title:
+            continue
         posts.append({
-            "title": item.get("title", ""),
+            "title": title,
             "url": canonical,
-            "publication": pub.get("name", item.get("subdomain", "")),
-            "published_at": item.get("post_date", ""),
+            "publication": pub_name,
+            "published_at": item.get("post_date", "") or item.get("publishedAt", ""),
         })
-    return [p for p in posts if p["title"]], None
+
+    if not posts and not items:
+        return [], "Substack returned no results for this query"
+    return posts, None

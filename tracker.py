@@ -104,6 +104,62 @@ def cmd_run() -> None:
         )
 
 
+def cmd_check() -> None:
+    """Quick connectivity check — verify each source is reachable before running the pipeline."""
+    import urllib.request
+    import urllib.error
+    import os
+
+    checks = [
+        (
+            "EDGAR data.sec.gov",
+            "https://data.sec.gov/submissions/CIK0001067983.json",
+            {"User-Agent": os.environ.get("EDGAR_CONTACT", "FundResearchBot admin@example.com")},
+            "Set EDGAR_CONTACT env var: export EDGAR_CONTACT='YourCompany you@email.com'",
+        ),
+        (
+            "Reddit search",
+            "https://www.reddit.com/r/investing/search.json?q=test&restrict_sr=on&limit=1",
+            {"User-Agent": "python:fund-research:v1.0 (educational tool)", "Accept": "application/json"},
+            "Reddit public API — no key needed. If blocked, try setting REDDIT_USER env var.",
+        ),
+        (
+            "Substack search",
+            "https://substack.com/api/v1/search/posts?query=finance&limit=1",
+            {"User-Agent": "python:fund-research:v1.0 (educational tool)", "Accept": "application/json"},
+            "Substack public API — no key needed.",
+        ),
+        (
+            "NewsAPI",
+            "https://newsapi.org/v2/everything?q=test&pageSize=1&apiKey=" + os.environ.get("NEWS_API_KEY", "MISSING"),
+            {"User-Agent": "fund-research/1.0"},
+            "Set NEWS_API_KEY env var (free tier at newsapi.org).",
+        ),
+    ]
+
+    print("Checking source connectivity...\n")
+    all_ok = True
+    for name, url, headers, hint in checks:
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=8) as r:
+                print(f"  OK   {name}  (HTTP {r.status})")
+        except urllib.error.HTTPError as e:
+            print(f"  FAIL {name}  (HTTP {e.code} {e.reason})")
+            if e.code in (401, 403):
+                print(f"       Hint: {hint}")
+            all_ok = False
+        except Exception as e:
+            print(f"  FAIL {name}  ({type(e).__name__}: {e})")
+            all_ok = False
+
+    print()
+    if all_ok:
+        print("All sources reachable.")
+    else:
+        print("Some sources unreachable. Failures will be logged in collector_notes — dossiers still build from available sources.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Track SEC filers for fund research.",
@@ -114,6 +170,7 @@ def main() -> None:
     parser.add_argument("--remove", metavar="CIK", help="Stop tracking a fund")
     parser.add_argument("--list", action="store_true", help="List tracked funds")
     parser.add_argument("--run", action="store_true", help="Fetch latest portfolios for all funds")
+    parser.add_argument("--check", action="store_true", help="Test connectivity to each data source")
 
     args = parser.parse_args()
 
@@ -125,6 +182,8 @@ def main() -> None:
         cmd_list()
     elif args.run:
         cmd_run()
+    elif args.check:
+        cmd_check()
     else:
         parser.print_help()
         sys.exit(1)

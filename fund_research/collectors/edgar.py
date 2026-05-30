@@ -13,13 +13,25 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Optional
 
+import os
+
 from fund_research.portfolio_analytics import Holding, Portfolio
 
 logger = logging.getLogger(__name__)
 
 _SUBMISSIONS = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 _ARCHIVES = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc_flat}/"
-_HEADERS = {"User-Agent": "fund-research-tool kalshi-arb@example.com"}
+
+# EDGAR requires a contact string: "CompanyName contact@email.com"
+# Set EDGAR_CONTACT env var, e.g.: export EDGAR_CONTACT="Acme Research admin@acme.com"
+_EDGAR_CONTACT = os.environ.get("EDGAR_CONTACT", "").strip()
+if not _EDGAR_CONTACT:
+    _EDGAR_CONTACT = "FundResearchBot admin@example.com"
+    logger.debug(
+        "EDGAR_CONTACT not set — using placeholder. "
+        "Set it to a real company + email to avoid 403s from EDGAR."
+    )
+_HEADERS = {"User-Agent": _EDGAR_CONTACT}
 
 
 # ---------------------------------------------------------------------------
