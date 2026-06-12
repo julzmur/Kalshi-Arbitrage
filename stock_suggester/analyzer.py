@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from typing import Optional
 import logging
 
+from technicals import compute_technicals
+
 logger = logging.getLogger(__name__)
 
 
@@ -87,6 +89,8 @@ def score_stock(ticker: str, weights: dict) -> Optional[dict]:
     high_1y = float(hist["High"].max())
     pct_from_high = (high_1y - current_price) / high_1y
 
+    tech = compute_technicals(hist)
+
     return {
         "ticker": ticker,
         "current_price": round(current_price, 2),
@@ -102,13 +106,13 @@ def score_stock(ticker: str, weights: dict) -> Optional[dict]:
         "score_6m": round(s_6m, 4),
         "score_1y": round(s_1y, 4),
         "composite_score": round(composite, 4),
-        "rsi": round(rsi, 1),
         "avg_volume": int(avg_volume),
         "is_at_1m_low": pct_1m < 0.02,
         "is_at_6m_low": pct_6m < 0.02,
         "is_at_1y_low": pct_1y < 0.02,
-        "is_oversold": rsi < 30,
         "scanned_at": datetime.utcnow().isoformat(),
+        # Full technicals merged in
+        **tech,
     }
 
 

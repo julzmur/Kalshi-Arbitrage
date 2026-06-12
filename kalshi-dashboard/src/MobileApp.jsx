@@ -412,6 +412,281 @@ function ReportsTab({ reports, onView }) {
   );
 }
 
+// ─── Sector Tab ──────────────────────────────────────────────────────────────
+
+const STANCE_STYLE = {
+  'RISK-ON':  { bg: '#052e16', text: '#34d399', border: '#065f46' },
+  'RISK-OFF': { bg: '#450a0a', text: '#f87171', border: '#7f1d1d' },
+  'NEUTRAL':  { bg: '#1e293b', text: '#94a3b8', border: '#334155' },
+};
+
+const SECTOR_EMOJI = {
+  XLK: '💻', XLC: '📡', XLY: '🛍️', XLP: '🛒', XLF: '🏦',
+  XLV: '🏥', XLI: '⚙️', XLB: '🏗️', XLE: '⛽', XLRE: '🏠', XLU: '⚡',
+};
+
+function SectorCard({ s }) {
+  const chg = s.chg_1d_pct;
+  const color = chg == null ? '#64748b' : chg >= 0 ? '#34d399' : '#f87171';
+  return (
+    <div style={{ background: '#1e293b', borderRadius: 14, padding: '14px 16px', border: `1px solid ${chg >= 0 ? '#065f46' : '#450a0a'}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 20 }}>{SECTOR_EMOJI[s.symbol] || '📊'}</span>
+          <div>
+            <div style={{ color: '#f1f5f9', fontWeight: 700, fontSize: 14 }}>{s.name}</div>
+            <div style={{ color: '#475569', fontSize: 11, fontFamily: 'monospace' }}>{s.symbol} · ${s.price}</div>
+          </div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div style={{ color, fontWeight: 800, fontSize: 18 }}>
+            {chg == null ? '—' : `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`}
+          </div>
+          <div style={{ color: '#475569', fontSize: 10 }}>today</div>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+        {[['1W', s.chg_1w_pct], ['1M', s.chg_1m_pct], ['3M', s.chg_3m_pct], ['YTD', s.ytd_pct]].map(([lbl, val]) => (
+          <div key={lbl} style={{ textAlign: 'center', background: '#0f172a', borderRadius: 8, padding: '6px 4px' }}>
+            <div style={{ color: '#475569', fontSize: 9, textTransform: 'uppercase' }}>{lbl}</div>
+            <div style={{ color: val == null ? '#334155' : val >= 0 ? '#34d399' : '#f87171', fontWeight: 700, fontSize: 12 }}>
+              {val == null ? '—' : `${val >= 0 ? '+' : ''}${val.toFixed(1)}%`}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 10, color: '#64748b' }}>RSI {s.rsi ?? '—'}</span>
+        <span style={{ color: '#334155' }}>·</span>
+        <span style={{ fontSize: 10, color: s.trend === 'bullish' ? '#34d399' : s.trend === 'bearish' ? '#f87171' : '#64748b' }}>
+          {s.trend ?? '—'}
+        </span>
+        <span style={{ color: '#334155' }}>·</span>
+        <span style={{ fontSize: 10, color: s.above_sma200 ? '#34d399' : '#f87171' }}>
+          {s.above_sma200 ? '↑ 200SMA' : '↓ 200SMA'}
+        </span>
+        {s.macd_bullish && <span style={{ fontSize: 10, color: '#818cf8' }}>MACD ↑</span>}
+      </div>
+    </div>
+  );
+}
+
+function SectorsTab({ onGenerate }) {
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [innerTab, setInnerTab] = useState('sectors');
+
+  const load = async () => {
+    try {
+      const res = await fetch(`${API}/sectors/today`);
+      if (res.ok) setReport(await res.json());
+    } catch {}
+    setLoading(false);
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const handleGenerate = async () => {
+    setGenerating(true);
+    await fetch(`${API}/sectors/generate?force=true`, { method: 'POST' });
+    setTimeout(() => { load(); setGenerating(false); }, 30000);
+  };
+
+  const stance = report?.overall_stance;
+  const stStyle = STANCE_STYLE[stance] || STANCE_STYLE['NEUTRAL'];
+
+  return (
+    <div style={{ padding: '16px' }}>
+      {/* Header row */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+        <div>
+          <div style={{ color: '#f1f5f9', fontWeight: 800, fontSize: 18 }}>Sector Report</div>
+          {report?.date && <div style={{ color: '#475569', fontSize: 12 }}>{report.date}</div>}
+        </div>
+        <button onClick={handleGenerate} disabled={generating} style={{
+          background: generating ? '#1e293b' : '#10b981', border: 'none', borderRadius: 12,
+          padding: '10px 16px', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer',
+          opacity: generating ? 0.6 : 1, display: 'flex', alignItems: 'center', gap: 6,
+        }}>
+          {generating ? '⏳ Writing…' : '⟳ Refresh'}
+        </button>
+      </div>
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '60px 0', color: '#64748b' }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
+          <div style={{ color: '#94a3b8', fontWeight: 600 }}>Loading sector report…</div>
+        </div>
+      ) : !report ? (
+        <div style={{ textAlign: 'center', padding: '60px 0', color: '#64748b' }}>
+          <div style={{ fontSize: 48, marginBottom: 16 }}>🏗️</div>
+          <div style={{ color: '#94a3b8', fontWeight: 600, fontSize: 16 }}>No sector report yet</div>
+          <div style={{ fontSize: 13, marginTop: 8, marginBottom: 24 }}>
+            Tap Refresh to generate today's report.<br />Requires ANTHROPIC_API_KEY.
+          </div>
+          <button onClick={handleGenerate} disabled={generating} style={{
+            background: '#10b981', border: 'none', borderRadius: 14, padding: '14px 28px',
+            color: '#fff', fontWeight: 800, fontSize: 15, cursor: 'pointer',
+          }}>
+            {generating ? '⏳ Generating…' : 'Generate Now'}
+          </button>
+        </div>
+      ) : (
+        <div>
+          {/* Stance badge */}
+          {stance && (
+            <div style={{ background: stStyle.bg, border: `1px solid ${stStyle.border}`, borderRadius: 14, padding: '14px 16px', marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ color: stStyle.text, fontWeight: 800, fontSize: 16 }}>{stance}</div>
+                  <div style={{ color: '#64748b', fontSize: 11 }}>{report.conviction} conviction</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ color: '#64748b', fontSize: 10 }}>Best Sector</div>
+                  <div style={{ color: '#34d399', fontWeight: 700, fontSize: 14 }}>{report.top_sector}</div>
+                  <div style={{ color: '#64748b', fontSize: 10, marginTop: 4 }}>Weakest</div>
+                  <div style={{ color: '#f87171', fontWeight: 700, fontSize: 14 }}>{report.weakest_sector}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Market summary */}
+          {report.market_summary && (
+            <div style={{ background: '#0c1a3a', border: '1px solid #1e40af', borderRadius: 12, padding: '14px 16px', marginBottom: 16, color: '#bfdbfe', fontSize: 14, lineHeight: 1.6 }}>
+              {report.market_summary}
+            </div>
+          )}
+
+          {/* Inner tabs */}
+          <div style={{ display: 'flex', gap: 0, marginBottom: 16, background: '#1e293b', borderRadius: 12, padding: 4 }}>
+            {[['sectors', 'Sectors'], ['insights', 'Insights'], ['movers', 'Movers']].map(([id, label]) => (
+              <button key={id} onClick={() => setInnerTab(id)} style={{
+                flex: 1, padding: '8px 0', borderRadius: 10, border: 'none',
+                background: innerTab === id ? '#0f172a' : 'none',
+                color: innerTab === id ? '#f1f5f9' : '#64748b',
+                fontWeight: 700, fontSize: 12, cursor: 'pointer',
+                textTransform: 'uppercase', letterSpacing: '0.04em',
+              }}>{label}</button>
+            ))}
+          </div>
+
+          {innerTab === 'sectors' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {(report.sectors || []).map(s => (
+                <div key={s.symbol}>
+                  <SectorCard s={s} />
+                  {report.sector_narratives?.[s.symbol] && (
+                    <div style={{ background: '#1e293b', borderRadius: '0 0 14px 14px', padding: '10px 16px', marginTop: -6, borderTop: '1px solid #0f172a', color: '#94a3b8', fontSize: 13, lineHeight: 1.5 }}>
+                      {report.sector_narratives[s.symbol]}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {innerTab === 'insights' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {report.sector_rotation && (
+                <div style={{ background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+                  <div style={{ color: '#818cf8', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>Sector Rotation</div>
+                  <p style={{ color: '#cbd5e1', fontSize: 14, lineHeight: 1.6, margin: 0 }}>{report.sector_rotation}</p>
+                </div>
+              )}
+              {report.actionable_insights?.length > 0 && (
+                <div style={{ background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+                  <div style={{ color: '#34d399', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Actionable Insights</div>
+                  {report.actionable_insights.map((ins, i) => (
+                    <div key={i} style={{ display: 'flex', gap: 10, marginBottom: 10, paddingBottom: 10, borderBottom: i < report.actionable_insights.length - 1 ? '1px solid #0f172a' : 'none' }}>
+                      <span style={{ color: '#34d399', fontWeight: 800, fontSize: 16, flexShrink: 0 }}>→</span>
+                      <span style={{ color: '#cbd5e1', fontSize: 14, lineHeight: 1.5 }}>{ins}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {report.risks_to_watch?.length > 0 && (
+                <div style={{ background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+                  <div style={{ color: '#f87171', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Risks to Watch</div>
+                  {report.risks_to_watch.map((risk, i) => (
+                    <div key={i} style={{ display: 'flex', gap: 10, marginBottom: 8 }}>
+                      <span style={{ color: '#f87171', flexShrink: 0 }}>▲</span>
+                      <span style={{ color: '#94a3b8', fontSize: 14 }}>{risk}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {innerTab === 'movers' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {report.top_gainers?.length > 0 && (
+                <div style={{ background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+                  <div style={{ color: '#34d399', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Top Gainers</div>
+                  {report.top_gainers.map(s => (
+                    <div key={s.ticker} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #0f172a' }}>
+                      <span style={{ color: '#f1f5f9', fontWeight: 700, fontFamily: 'monospace' }}>{s.ticker}</span>
+                      <span style={{ color: '#34d399', fontWeight: 700 }}>+{Number(s.chg_1d_pct || 0).toFixed(2)}%</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {report.top_losers?.length > 0 && (
+                <div style={{ background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+                  <div style={{ color: '#f87171', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Top Losers</div>
+                  {report.top_losers.map(s => (
+                    <div key={s.ticker} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #0f172a' }}>
+                      <span style={{ color: '#f1f5f9', fontWeight: 700, fontFamily: 'monospace' }}>{s.ticker}</span>
+                      <span style={{ color: '#f87171', fontWeight: 700 }}>{Number(s.chg_1d_pct || 0).toFixed(2)}%</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {report.at_lows?.length > 0 && (
+                <div style={{ background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+                  <div style={{ color: '#fbbf24', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>At Period Lows</div>
+                  {report.at_lows.map(s => (
+                    <div key={s.ticker} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #0f172a' }}>
+                      <span style={{ color: '#f1f5f9', fontWeight: 700, fontFamily: 'monospace' }}>{s.ticker}</span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {s.is_at_1y_low && <span style={{ background: '#450a0a', color: '#f87171', fontSize: 9, fontWeight: 700, borderRadius: 4, padding: '2px 5px' }}>1Y LOW</span>}
+                        {s.is_at_6m_low && <span style={{ background: '#431407', color: '#fb923c', fontSize: 9, fontWeight: 700, borderRadius: 4, padding: '2px 5px' }}>6M LOW</span>}
+                        <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 13 }}>{Math.round((s.composite_score || 0) * 100)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Market context */}
+          {report.market?.length > 0 && (
+            <div style={{ marginTop: 16, background: '#1e293b', borderRadius: 14, padding: '16px' }}>
+              <div style={{ color: '#64748b', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>Market Context</div>
+              {report.market.map(m => (
+                <div key={m.symbol} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #0f172a' }}>
+                  <span style={{ color: '#94a3b8', fontSize: 13 }}>{m.name}</span>
+                  <div style={{ textAlign: 'right' }}>
+                    <span style={{ color: '#f1f5f9', fontWeight: 600, fontSize: 13 }}>${m.price}</span>
+                    {m.chg_1d_pct != null && (
+                      <span style={{ color: m.chg_1d_pct >= 0 ? '#34d399' : '#f87171', fontSize: 12, marginLeft: 8 }}>
+                        {m.chg_1d_pct >= 0 ? '+' : ''}{m.chg_1d_pct.toFixed(2)}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Settings / Login Tab ─────────────────────────────────────────────────────
 function SettingsTab({ status, onLogin, onLogout }) {
   const [username, setUsername] = useState('');
@@ -703,6 +978,8 @@ export default function MobileApp() {
           <ReportsTab reports={reports} onView={(ticker) => openReport(ticker)} />
         )}
 
+        {tab === 'sectors' && <SectorsTab />}
+
         {tab === 'settings' && (
           <SettingsTab
             status={status}
@@ -716,10 +993,11 @@ export default function MobileApp() {
       <div style={{
         background: '#0f172a', borderTop: '1px solid #1e293b', flexShrink: 0,
         paddingBottom: 'env(safe-area-inset-bottom)',
-        display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)',
+        display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)',
       }}>
         {[
           ['picks',    'Picks',    atLow > 0 ? String(atLow) : null, '📈'],
+          ['sectors',  'Sectors',  null,                              '🌐'],
           ['reports',  'Research', reports.length > 0 ? String(reports.length) : null, '📄'],
           ['settings', 'Account',  null, '⚙️'],
         ].map(([id, label, badge, emoji]) => (
