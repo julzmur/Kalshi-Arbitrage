@@ -68,6 +68,15 @@ To run tests against the live Kalshi Demo API, you need to configure credentials
     TEST_LIVE=1 pytest tests/test_live.py
     ```
 
+## Knowledge Graph — Graphify
+
+This repo is wired for [Graphify](https://github.com/safishamsi/graphify), an open-source knowledge-graph skill for Claude Code. It parses the code, docs, and diagrams into a queryable graph (Tree-sitter + NetworkX + Leiden clustering) so the agent understands *structure and rationale* instead of re-reading files each session — handy for linking the strategy/risk docs to the dashboard code.
+
+- **Auto-install:** `.claude/settings.json` runs a `SessionStart` hook (`.claude/setup-graphify.sh`) that installs the `graphify` CLI + skill at the start of every Claude Code session, including ephemeral web sessions. Idempotent and non-fatal.
+- **Usage:** `/graphify .` to build/refresh, `/graphify . --update` after changes, `/graphify . --wiki` for an agent-navigable wiki.
+- **Output:** `graphify-out/` (git-ignored) — `graph.html`, `graph.json`, `GRAPH_REPORT.md`.
+- Full guide: `docs/GRAPHIFY.md`.
+
 ## Directory Structure
 
 *   `kalshi-dashboard/`: Main React application.
